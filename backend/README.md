@@ -12,6 +12,16 @@ set -a && source .env && set +a
 mvn spring-boot:run
 ```
 
+## Run the backend and database with Docker
+
+From the repository root, copy `.env.example` to `backend/.env` if the local environment file does not exist, then run:
+
+```sh
+docker compose --env-file backend/.env up --build
+```
+
+Compose starts PostgreSQL, waits for its health check, then starts the API. The database is available on port `5433` by default and the API on `8080`. The named `postgres_data` volume preserves database contents. Stop the stack with `docker compose --env-file backend/.env down`; append `-v` only if you want to delete the database data too. The frontend is not included.
+
 The API listens on `http://localhost:8080`. Configuration is read from environment variables; `.env` is local-only and must not be committed.
 
 Interactive API documentation is available at `http://localhost:8080/swagger-ui/index.html`; the OpenAPI JSON is at `/v3/api-docs`. Register or log in in Swagger, copy the returned `accessToken`, click **Authorize**, and paste the token. The reservation endpoints are marked as requiring bearer authentication.
