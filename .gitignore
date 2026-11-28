@@ -20,6 +20,8 @@ node_modules/
 
 # production
 /build
+/target/
+**/target/
 
 # misc
 .DS_Store
