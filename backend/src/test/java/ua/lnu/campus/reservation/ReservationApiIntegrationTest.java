@@ -239,9 +239,14 @@ class ReservationApiIntegrationTest {
         var meeting=new ScheduleSourceParser.ParsedMeeting("temporary-class","room-main",start.plusSeconds(60),start.plusSeconds(1200),"BOTH","Temporary class");
         importer.apply(new ScheduleSourceParser.ParsedSchedule(List.of(room),List.of(meeting)));
         assertEquals("CONFLICTED",jdbc.queryForObject("select status from reservation where id=?",String.class,booking.id()));
+        jdbc.update("update reservation set conflict_notified_at=? where id=?",DbTime.utc(Instant.now()),booking.id());
         importer.apply(new ScheduleSourceParser.ParsedSchedule(List.of(room),List.of()));
         assertEquals("ACTIVE",jdbc.queryForObject("select status from reservation where id=?",String.class,booking.id()));
         assertNull(jdbc.queryForObject("select conflict_reason from reservation where id=?",String.class,booking.id()));
+        assertNull(jdbc.queryForObject("select conflict_notified_at from reservation where id=?",java.time.OffsetDateTime.class,booking.id()));
+        importer.apply(new ScheduleSourceParser.ParsedSchedule(List.of(room),List.of(meeting)));
+        assertEquals("CONFLICTED",jdbc.queryForObject("select status from reservation where id=?",String.class,booking.id()));
+        assertNull(jdbc.queryForObject("select conflict_notified_at from reservation where id=?",java.time.OffsetDateTime.class,booking.id()));
     }
 
     @Test void emptyParserOutputCannotEraseTheSavedTimetable() {
