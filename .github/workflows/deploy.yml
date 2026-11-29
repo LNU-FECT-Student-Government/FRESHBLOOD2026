@@ -17,9 +17,30 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Тести. Без зеленого test образи не збираються і не деплояться.
+  # ---------------------------------------------------------------------------
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate compose files
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+        env:
+          # заглушки, щоб compose config не скаржився на незадані змінні
+          BACKEND_IMAGE: backend:test
+          FRONTEND_IMAGE: frontend:test
+          PARSER_IMAGE: parser:test
   build-and-push:
     name: Build and push images
+    needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -53,6 +74,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # ---- backend ----
       - name: Backend metadata
         id: meta-backend
         uses: docker/metadata-action@v5
@@ -72,6 +94,7 @@ jobs:
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
+      # ---- frontend ----
       - name: Frontend metadata
         id: meta-frontend
         uses: docker/metadata-action@v5
@@ -88,11 +111,13 @@ jobs:
           push: true
           tags: ${{ steps.meta-frontend.outputs.tags }}
           labels: ${{ steps.meta-frontend.outputs.labels }}
+          # NEXT_PUBLIC_* вшивається під час збірки: задайте repository variable
           build-args: |
             NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'http://localhost:8080' }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
+      # ---- parser ----
       - name: Parser metadata
         id: meta-parser
         uses: docker/metadata-action@v5
@@ -112,14 +137,66 @@ jobs:
           cache-from: type=gha,scope=parser
           cache-to: type=gha,mode=max,scope=parser
 
+  # ---------------------------------------------------------------------------
+  # 3. Деплой на сервер через WireGuard + SSH
+  # ---------------------------------------------------------------------------
   deploy:
     name: Deploy to server
     needs: build-and-push
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment: production
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install WireGuard
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wireguard-tools
+          sudo modprobe wireguard || true
+
+      - name: Connect to VPN
+        env:
+          WG_CONFIG: ${{ secrets.WG_CONFIG }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WG_CONFIG}" ]; then
+            echo "::error::WG_CONFIG secret is required (full wg0.conf contents)." >&2
+            exit 1
+          fi
+
+          sudo install -d -m 700 /etc/wireguard
+          # DNS= потребує resolvconf, якого на раннері немає, а для SSH за IP він не потрібен
+          printf '%s\n' "${WG_CONFIG}" | sed -E '/^[[:space:]]*DNS[[:space:]]*=/d' \
+            | sudo tee /etc/wireguard/wg0.conf >/dev/null
+          sudo chmod 600 /etc/wireguard/wg0.conf
+
+          # AllowedIPs = 0.0.0.0/0 ламає зв'язок раннера з GitHub
+          if sudo grep -Eq '^[[:space:]]*AllowedIPs[[:space:]]*=.*(0\.0\.0\.0/0|::/0)' /etc/wireguard/wg0.conf; then
+            echo "::error::AllowedIPs містить 0.0.0.0/0. Вкажіть лише підмережу сервера." >&2
+            exit 1
+          fi
+
+          sudo wg-quick up wg0
+
+          # wg-quick up не гарантує handshake: перевіряємо, що SSH-порт реально доступний
+          ok=0
+          for i in $(seq 1 15); do
+            if timeout 3 bash -c "</dev/tcp/${DEPLOY_HOST}/${DEPLOY_PORT}" 2>/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "${ok}" != 1 ]; then
+            sudo wg show
+            echo "::error::Сервер ${DEPLOY_HOST}:${DEPLOY_PORT} недоступний через WireGuard (перевірте handshake, ключі, endpoint, UDP-порт)." >&2
+            exit 1
+          fi
+          sudo wg show
 
       - name: Deploy over SSH
         env:
@@ -148,12 +225,14 @@ jobs:
           fi
 
           mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
           printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
           if [ -n "${DEPLOY_KNOWN_HOSTS:-}" ]; then
             printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > ~/.ssh/known_hosts
           else
+            echo "::warning::DEPLOY_KNOWN_HOSTS не задано, довіряємо першому побаченому ключу сервера."
             ssh-keyscan -p "${DEPLOY_PORT}" -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts
           fi
 
@@ -161,12 +240,10 @@ jobs:
             "${DEPLOY_PATH}" "${BACKEND_IMAGE}" "${FRONTEND_IMAGE}" "${PARSER_IMAGE}" "${GHCR_USER}" "${GHCR_TOKEN}" | base64 -w0)"
           COMPOSE_B64="$(tar -czf - docker-compose.yml docker-compose.prod.yml | base64 -w0)"
 
-          ssh -i ~/.ssh/deploy_key -p "${DEPLOY_PORT}" \
-            -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-            "${DEPLOY_USER}@${DEPLOY_HOST}" "bash -s -- '${ENV_B64}' '${COMPOSE_B64}'" <<'REMOTE'
+          # Скрипт, що виконається на сервері
+          cat > "${RUNNER_TEMP}/remote.sh" <<'REMOTE_SCRIPT'
           set -euo pipefail
-          ENV_B64="$1"
-          COMPOSE_B64="$2"
+
           env_file="$(mktemp)"
           trap 'rm -f "${env_file}"' EXIT
           printf '%s' "${ENV_B64}" | base64 -d > "${env_file}"
@@ -178,11 +255,48 @@ jobs:
           cd "${DEPLOY_PATH}"
           printf '%s' "${COMPOSE_B64}" | base64 -d | tar -xzf -
 
+          # Зберігаємо поточні теги образів (без токена) для ручних запусків на сервері:
+          # docker compose --env-file .env --env-file images.env -f docker-compose.yml -f docker-compose.prod.yml ps
+          umask 077
+          cat > images.env <<EOF
+          BACKEND_IMAGE=${BACKEND_IMAGE}
+          FRONTEND_IMAGE=${FRONTEND_IMAGE}
+          PARSER_IMAGE=${PARSER_IMAGE}
+          EOF
+
           if [ -n "${GHCR_TOKEN:-}" ]; then
             printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
           fi
 
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --remove-orphans
+          compose() {
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml "$@"
+          }
+
+          compose pull
+
+          # --wait чекає на healthy (або running, якщо healthcheck не задано)
+          if ! compose up -d --no-build --remove-orphans --wait --wait-timeout 180; then
+            echo "::error::Сервіси не стали healthy за 180 с" >&2
+            compose ps || true
+            compose logs --tail=80 || true
+            exit 1
+          fi
+
+          compose ps
           docker image prune -f
-          REMOTE
+          REMOTE_SCRIPT
+
+          # Секрети передаємо через stdin, а не аргументами (щоб не світились у ps)
+          {
+            printf "ENV_B64='%s'\nCOMPOSE_B64='%s'\n" "${ENV_B64}" "${COMPOSE_B64}"
+            cat "${RUNNER_TEMP}/remote.sh"
+          } | ssh -i ~/.ssh/deploy_key -p "${DEPLOY_PORT}" \
+                -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+                -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+                "${DEPLOY_USER}@${DEPLOY_HOST}" 'bash -s'
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f ~/.ssh/deploy_key "${RUNNER_TEMP}/remote.sh" || true
+          sudo wg-quick down wg0 || true
