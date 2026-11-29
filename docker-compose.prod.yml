@@ -1,0 +1,15 @@
+# Production overrides: run prebuilt images from GHCR instead of building locally.
+# Usage on the server:
+#   BACKEND_IMAGE=ghcr.io/.../backend:sha-... \
+#   FRONTEND_IMAGE=ghcr.io/.../frontend:sha-... \
+#   PARSER_IMAGE=ghcr.io/.../parser:sha-... \
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build
+services:
+  backend:
+    image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE to a backend image reference}
+
+  frontend:
+    image: ${FRONTEND_IMAGE:?Set FRONTEND_IMAGE to a frontend image reference}
+
+  parser:
+    image: ${PARSER_IMAGE:?Set PARSER_IMAGE to a parser image reference}

@@ -12,15 +12,15 @@ set -a && source .env && set +a
 mvn spring-boot:run
 ```
 
-## Run the backend and database with Docker
+## Run the stack with Docker
 
-From the repository root, copy `.env.example` to `backend/.env` if the local environment file does not exist, then run:
+From the repository root, copy `.env.example` to `.env` if the environment file does not exist, then run:
 
 ```sh
-docker compose --env-file backend/.env up --build
+docker compose up --build
 ```
 
-Compose starts PostgreSQL, waits for its health check, then starts the API. The database is available on port `5433` by default and the API on `8080`. The named `postgres_data` volume preserves database contents. Stop the stack with `docker compose --env-file backend/.env down`; append `-v` only if you want to delete the database data too. The frontend is not included.
+Compose starts PostgreSQL, waits for its health check, then starts the API and frontend. The database is available on port `5433` by default, the API on `8080`, and the frontend on `3000`. The named `postgres_data` volume preserves database contents. Stop the stack with `docker compose down`; append `-v` only if you want to delete the database data too.
 
 The API listens on `http://localhost:8080`. Configuration is read from environment variables; `.env` is local-only and must not be committed.
 
