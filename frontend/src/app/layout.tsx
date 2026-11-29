@@ -1,23 +1,25 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { AppShell } from "@/components/campus/app-shell";
+import { AuthProvider } from "@/providers/auth";
 import { RouteProvider } from "@/providers/router-provider";
 import { Theme } from "@/providers/theme";
 import "@/styles/globals.css";
 import { cx } from "@/utils/cx";
 
 const inter = Inter({
-    subsets: ["latin"],
+    subsets: ["latin", "cyrillic"],
     display: "swap",
     variable: "--font-inter",
 });
 
 export const metadata: Metadata = {
     title: "Campus Booking",
-    description: "Потужний кампус бууукін",
+    description: "Бронювання вільних аудиторій ФЕКТ поза парами",
 };
 
 export const viewport: Viewport = {
-    themeColor: "#7f56d9",
+    themeColor: "#d92d20",
     colorScheme: "light dark",
 };
 
@@ -27,10 +29,14 @@ export default function RootLayout({
     children: React.ReactNode;
 }>) {
     return (
-        <html lang="en" suppressHydrationWarning>
+        <html lang="uk" suppressHydrationWarning>
             <body className={cx(inter.variable, "bg-primary antialiased")}>
                 <RouteProvider>
-                    <Theme>{children}</Theme>
+                    <Theme>
+                        <AuthProvider>
+                            <AppShell>{children}</AppShell>
+                        </AuthProvider>
+                    </Theme>
                 </RouteProvider>
             </body>
         </html>

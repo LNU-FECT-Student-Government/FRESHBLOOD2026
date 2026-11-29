@@ -1,3 +1,3 @@
-import { HomeScreen } from "./home-screen";
+import { RoomsScreen } from "./rooms-screen";
 
-export default HomeScreen;
+export default RoomsScreen;
