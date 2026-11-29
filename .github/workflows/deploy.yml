@@ -29,13 +29,44 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate compose files
+        shell: bash
         run: |
+          set -euo pipefail
+          # У CI немає реального .env: створюємо порожній і підставляємо заглушки
+          # для всіх обов'язкових змінних виду ${VAR:?...} / ${VAR?...}
+          [ -f .env ] || touch .env
+          for v in $(grep -hoE '\$\{[A-Za-z_][A-Za-z0-9_]*:?\?' docker-compose*.yml \
+                     | sed -E 's/^\$\{([A-Za-z0-9_]+).*/\1/' | sort -u || true); do
+            if [ -z "${!v:-}" ]; then
+              export "$v=ci-dummy"
+            fi
+          done
           docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
         env:
-          # заглушки, щоб compose config не скаржився на незадані змінні
           BACKEND_IMAGE: backend:test
           FRONTEND_IMAGE: frontend:test
           PARSER_IMAGE: parser:test
+
+      # TODO: додайте тести свого стеку. Приклади:
+      #
+      # - uses: actions/setup-node@v4
+      #   with:
+      #     node-version: 20
+      #     cache: npm
+      #     cache-dependency-path: frontend/package-lock.json
+      # - run: npm ci && npm test
+      #   working-directory: frontend
+      #
+      # - uses: actions/setup-python@v5
+      #   with:
+      #     python-version: "3.12"
+      #     cache: pip
+      # - run: pip install -r requirements.txt && pytest
+      #   working-directory: parser
+
+  # ---------------------------------------------------------------------------
+  # 2. Збірка і публікація образів у GHCR
+  # ---------------------------------------------------------------------------
   build-and-push:
     name: Build and push images
     needs: test
@@ -146,6 +177,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
+    permissions:
+      contents: read
+      packages: read   # щоб сервер міг стягнути приватні образи токеном цього запуску
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -204,13 +238,16 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          # необов'язково: додаткові файли з репозиторію (через пробіл), напр. "nginx.conf init.sql"
+          DEPLOY_EXTRA_FILES: ${{ vars.DEPLOY_EXTRA_FILES }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           BACKEND_IMAGE: ${{ needs.build-and-push.outputs.backend_image }}:${{ needs.build-and-push.outputs.tag }}
           FRONTEND_IMAGE: ${{ needs.build-and-push.outputs.frontend_image }}:${{ needs.build-and-push.outputs.tag }}
           PARSER_IMAGE: ${{ needs.build-and-push.outputs.parser_image }}:${{ needs.build-and-push.outputs.tag }}
-          GHCR_USER: ${{ secrets.GHCR_USER }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          # Якщо власні GHCR_USER/GHCR_TOKEN не задані, використовується токен цього запуску
+          GHCR_USER: ${{ secrets.GHCR_USER || github.actor }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -238,7 +275,8 @@ jobs:
 
           ENV_B64="$(printf 'DEPLOY_PATH=%q\nBACKEND_IMAGE=%q\nFRONTEND_IMAGE=%q\nPARSER_IMAGE=%q\nGHCR_USER=%q\nGHCR_TOKEN=%q\n' \
             "${DEPLOY_PATH}" "${BACKEND_IMAGE}" "${FRONTEND_IMAGE}" "${PARSER_IMAGE}" "${GHCR_USER}" "${GHCR_TOKEN}" | base64 -w0)"
-          COMPOSE_B64="$(tar -czf - docker-compose.yml docker-compose.prod.yml | base64 -w0)"
+          # shellcheck disable=SC2086
+          COMPOSE_B64="$(tar -czf - docker-compose.yml docker-compose.prod.yml ${DEPLOY_EXTRA_FILES:-} | base64 -w0)"
 
           # Скрипт, що виконається на сервері
           cat > "${RUNNER_TEMP}/remote.sh" <<'REMOTE_SCRIPT'
@@ -254,6 +292,10 @@ jobs:
           mkdir -p "${DEPLOY_PATH}"
           cd "${DEPLOY_PATH}"
           printf '%s' "${COMPOSE_B64}" | base64 -d | tar -xzf -
+
+          if [ ! -f .env ]; then
+            echo "::warning::${DEPLOY_PATH}/.env не знайдено: обов'язкові змінні compose можуть бути порожні" >&2
+          fi
 
           # Зберігаємо поточні теги образів (без токена) для ручних запусків на сервері:
           # docker compose --env-file .env --env-file images.env -f docker-compose.yml -f docker-compose.prod.yml ps
