@@ -12,6 +12,20 @@ python -m venv .venv
 
 Корисні параметри: `--days 14` (на скільки днів уперед), `--groups ФЕІ-21с,ФЕП-21с` (лише ці групи), `--max-groups 2` (для швидкої перевірки), `--buildings Б,Т` (корпуси факультету).
 
+## API (FastAPI)
+
+```sh
+cp .env.example .env    # WEBHOOK_URL — куди відправити готовий розклад
+.venv/Scripts/python -m uvicorn app:app --port 8001
+```
+
+- `POST /run?days=14&max_groups=2` — запустити (409, якщо вже працює);
+- `GET /status` — прогрес: `groupsDone / groupsTotal`, `currentGroup`, `requestsMade`, результат, помилка, відповідь вебхука;
+- `POST /stop` — зупинити (спрацює перед наступною групою);
+- `GET /health`.
+
+Після успішного запуску результат зберігається в `schedule.json` і відправляється `POST`-ом (JSON `{"rooms": [...], "meetings": [...]}`) на `WEBHOOK_URL`. Документація — `http://localhost:8001/docs`.
+
 ## Щоб не покласти сайт
 
 - запити йдуть по одному, пауза між ними не менше 2 с (`--delay`, мінімум 1 с);

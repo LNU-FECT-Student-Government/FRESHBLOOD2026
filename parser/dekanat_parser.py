@@ -168,11 +168,14 @@ def fetch_groups(client, prefix):
     return sorted(g for g in suggestions if g.upper().startswith(prefix.upper()))
 
 
-def sync(client, groups, start, days, buildings):
+def sync(client, groups, start, days, buildings, progress=None):
+    """progress(done, group) викликається перед кожною групою; щоб зупинити синхронізацію, він може кинути виняток."""
     sdate, edate = start.strftime("%d.%m.%Y"), (start + timedelta(days=days - 1)).strftime("%d.%m.%Y")
     rooms, meetings = {}, {}
 
-    for group in groups:
+    for done, group in enumerate(groups):
+        if progress:
+            progress(done, group)
         html = client.fetch("POST", params={"n": "700"}, form={"faculty": FACULTY_ID, "teacher": "", "course": "0", "group": group, "sdate": sdate, "edate": edate, "n": "700"})
         if html is None:
             print(f"  {group}: пропущено (помилка)", file=sys.stderr)
@@ -204,6 +207,14 @@ def sync(client, groups, start, days, buildings):
     return {"rooms": sorted(rooms.values(), key=lambda r: r["name"]), "meetings": sorted(meetings.values(), key=lambda m: m["sourceKey"])}
 
 
+def save_json(result, path):
+    """Пишемо через тимчасовий файл, щоб не лишити напівзаписаний JSON."""
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Обережний парсер розкладу ФЕКТ з dekanat.lnu.edu.ua")
     parser.add_argument("--out", default="schedule.json")
@@ -225,11 +236,7 @@ def main():
         print(f"Синхронізацію перервано: {error}. Попередній {args.out} не змінено.", file=sys.stderr)
         return 1
 
-    # Пишемо через тимчасовий файл, щоб не лишити напівзаписаний JSON.
-    tmp = f"{args.out}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, args.out)
+    save_json(result, args.out)
     print(f"Готово: {len(result['rooms'])} аудиторій, {len(result['meetings'])} занять, {client.requests_made} запитів → {args.out}", file=sys.stderr)
     return 0
 
