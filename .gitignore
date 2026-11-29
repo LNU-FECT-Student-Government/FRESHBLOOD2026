@@ -1,5 +1,9 @@
+# python
 __pycache__/
+.pytest_cache
+.venv
 
+# node
 node_modules/
 /node_modules
 /.pnp

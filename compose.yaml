@@ -36,5 +36,17 @@ services:
       - "${BACKEND_PORT:-8080}:8080"
     restart: unless-stopped
 
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Адреса API, до якої ходить браузер; вшивається під час збірки.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    restart: unless-stopped
+
 volumes:
   postgres_data:
