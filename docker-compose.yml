@@ -30,6 +30,7 @@ services:
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      PARSER_WEBHOOK_SECRET: ${PARSER_WEBHOOK_SECRET:-}
     depends_on:
       db:
         condition: service_healthy
@@ -72,6 +73,8 @@ services:
       dockerfile: Dockerfile
     environment:
       WEBHOOK_URL: ${PARSER_WEBHOOK_URL:-http://backend:8080/api/schedule/import}
+      WEBHOOK_TOKEN: ${PARSER_WEBHOOK_SECRET:-}
+      OUT_FILE: /app/data/schedule.json
     ports:
       - "${PARSER_PORT:-8001}:8001"
     volumes:

@@ -47,7 +47,7 @@ class ReservationApiIntegrationTest {
         registry.add("spring.datasource.password",()->env("TEST_DATABASE_PASSWORD",env("DATABASE_PASSWORD","")));
         registry.add("app.jwt.secret",()->JWT_SECRET);
         registry.add("app.notifications.enabled",()->"false");
-        registry.add("app.schedule.sync-enabled",()->"false");
+        registry.add("app.schedule.webhook-secret",()->"integration-parser-secret-with-32-bytes");
     }
     private static String env(String key,String fallback){String value=System.getenv(key);return value==null||value.isBlank()?fallback:value;}
 
@@ -63,6 +63,7 @@ class ReservationApiIntegrationTest {
         jdbc.update("delete from reservation");
         jdbc.update("delete from room");
         jdbc.update("delete from app_user");
+        jdbc.update("update source_sync_state set status='NOT_CONFIGURED',last_attempt_at=null,last_success_at=null,message='Waiting for parser webhook' where id=1");
         roomId=UUID.randomUUID();
         jdbc.update("insert into room(id,source_key,name,building,floor,capacity,projector,outlets,board,notes,active) values(?,?,?,?,?,?,?,?,?,?,true)",
             roomId,"room-main","101","Main",1,30,true,true,true,"Room notes");
@@ -208,6 +209,39 @@ class ReservationApiIntegrationTest {
         }
         assertEquals(1,successes.get());
         assertEquals(1,jdbc.queryForObject("select count(*) from reservation where room_id=? and status='ACTIVE'",Integer.class,roomId));
+    }
+
+    @Test void parserWebhookRequiresSharedSecret() throws Exception {
+        mvc.perform(post("/api/schedule/import").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"rooms\":[],\"meetings\":[]}"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test void parserWebhookImportsScheduleAndUpdatesPublicSourceStatus() throws Exception {
+        String body = """
+            {"rooms":[{"sourceKey":"room-main","name":"101","building":"Main","floor":1}],
+             "meetings":[{"sourceKey":"class-webhook","roomSourceKey":"room-main","startsAt":"2026-12-01T08:00:00Z","endsAt":"2026-12-01T09:00:00Z","weekType":"BOTH","title":"Lecture"}]}
+            """;
+        mvc.perform(post("/api/schedule/import").header("X-Parser-Token", "integration-parser-secret-with-32-bytes")
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk());
+        assertEquals(1, jdbc.queryForObject("select count(*) from class_meeting where source_key='class-webhook'", Integer.class));
+        mvc.perform(get("/api/source-status")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("OK"))
+            .andExpect(jsonPath("$.lastSuccessAt").isNotEmpty());
+    }
+
+    @Test void parserWebhookRejectsInvalidScheduleAndKeepsExistingData() throws Exception {
+        String body = """
+            {"rooms":[{"sourceKey":"room-main","name":"101","building":"Main","floor":1}],
+             "meetings":[{"sourceKey":"invalid","roomSourceKey":"missing-room","startsAt":"2026-12-01T08:00:00Z","endsAt":"2026-12-01T09:00:00Z","weekType":"BOTH","title":"Lecture"}]}
+            """;
+        mvc.perform(post("/api/schedule/import").header("X-Parser-Token", "integration-parser-secret-with-32-bytes")
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isBadRequest());
+        assertEquals(0, jdbc.queryForObject("select count(*) from class_meeting", Integer.class));
+        mvc.perform(get("/api/source-status")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("ERROR"));
     }
 
     @Test void scheduleImportIsRepeatableKeepsLocalRoomMetadataAndMarksConflicts() throws Exception {

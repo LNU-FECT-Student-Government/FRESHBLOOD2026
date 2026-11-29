@@ -24,7 +24,7 @@ cp .env.example .env    # WEBHOOK_URL — куди відправити гото
 - `POST /stop` — зупинити (спрацює перед наступною групою);
 - `GET /health`.
 
-Після успішного запуску результат зберігається в `schedule.json` і відправляється `POST`-ом (JSON `{"rooms": [...], "meetings": [...]}`) на `WEBHOOK_URL`. Документація — `http://localhost:8001/docs`.
+Після успішного запуску результат зберігається в `schedule.json` і відправляється `POST`-ом (JSON `{"rooms": [...], "meetings": [...]}`) на `WEBHOOK_URL`. Для інтеграції задай однаковий `PARSER_WEBHOOK_SECRET` у кореневому `.env` та сервісах parser/backend; парсер надішле його в заголовку `X-Parser-Token`. Мінімальна довжина секрету — 32 символи. HTTP-помилка вебхука записується в `webhook` та `error` у `/status`, запуск отримує статус `failed`. Документація — `http://localhost:8001/docs`.
 
 ## Щоб не покласти сайт
 

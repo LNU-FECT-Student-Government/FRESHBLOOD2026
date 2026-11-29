@@ -71,6 +71,45 @@ def test_full_run_saves_file_and_calls_webhook(api, monkeypatch, tmp_path):
     assert session.calls == 4  # список груп + 3 групи
 
 
+def test_webhook_sends_shared_token(api, monkeypatch):
+    client, _ = api
+    seen = {}
+
+    class Response:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+    def post(url, **kwargs):
+        seen["url"] = url
+        seen.update(kwargs)
+        return Response()
+
+    monkeypatch.setattr(parser_app, "WEBHOOK_URL", "http://backend/api/schedule/import")
+    monkeypatch.setattr(parser_app, "WEBHOOK_TOKEN", "shared-parser-secret")
+    monkeypatch.setattr(parser_app.requests, "post", post)
+
+    assert parser_app.post_webhook({"rooms": [], "meetings": []}) == 200
+    assert seen["headers"] == {"X-Parser-Token": "shared-parser-secret"}
+    assert seen["json"] == {"rooms": [], "meetings": []}
+
+
+def test_run_fails_when_backend_rejects_webhook(api, monkeypatch):
+    client, _ = api
+
+    def reject(_result):
+        raise parser_app.requests.HTTPError("backend unavailable")
+
+    monkeypatch.setattr(parser_app, "WEBHOOK_URL", "http://backend/api/schedule/import")
+    monkeypatch.setattr(parser_app, "post_webhook", reject)
+    client.post("/run", params={"max_groups": 1})
+
+    state = wait_finished(client)
+    assert state["status"] == "failed"
+    assert "backend unavailable" in state["webhook"]
+
+
 def test_stop_interrupts_run(api):
     client, session = api
     session.pause = 0.05

@@ -18,6 +18,7 @@ from dekanat_parser import LayoutChanged, PoliteClient, SourceUnavailable, fetch
 load_dotenv()
 
 WEBHOOK_URL = os.getenv("WEBHOOK_URL", "")
+WEBHOOK_TOKEN = os.getenv("WEBHOOK_TOKEN", "")
 OUT_FILE = os.getenv("OUT_FILE", "schedule.json")
 
 app = FastAPI(title="Dekanat parser")
@@ -45,7 +46,8 @@ def make_client():
 
 
 def post_webhook(result):
-    response = requests.post(WEBHOOK_URL, json=result, timeout=30)
+    response = requests.post(WEBHOOK_URL, json=result, headers={"X-Parser-Token": WEBHOOK_TOKEN}, timeout=30)
+    response.raise_for_status()
     return response.status_code
 
 
@@ -68,7 +70,9 @@ def _run(days, max_groups):
             try:
                 _update(webhook=f"HTTP {post_webhook(result)}")
             except requests.RequestException as error:
-                _update(webhook=f"помилка: {error}")
+                message = f"помилка вебхука: {error}"
+                _update(status="failed", webhook=message, error=message, finishedAt=_now())
+                return
         _update(status="done", finishedAt=_now())
     except Stopped:
         _update(status="stopped", currentGroup=None, requestsMade=client.requests_made, finishedAt=_now())

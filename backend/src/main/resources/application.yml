@@ -37,8 +37,7 @@ app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
   schedule:
-    sync-enabled: ${SCHEDULE_SYNC_ENABLED:false}
-    sync-cron: ${SCHEDULE_SYNC_CRON:0 0/15 * * * *}
+    webhook-secret: ${PARSER_WEBHOOK_SECRET:}
   notifications:
     enabled: ${EMAIL_NOTIFICATIONS_ENABLED:false}
     from: ${EMAIL_FROM:no-reply@campus.local}

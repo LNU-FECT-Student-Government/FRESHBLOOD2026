@@ -1,17 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
 import { AppShell } from "@/components/campus/app-shell";
 import { AuthProvider } from "@/providers/auth";
 import { RouteProvider } from "@/providers/router-provider";
 import { Theme } from "@/providers/theme";
 import "@/styles/globals.css";
-import { cx } from "@/utils/cx";
-
-const inter = Inter({
-    subsets: ["latin", "cyrillic"],
-    display: "swap",
-    variable: "--font-inter",
-});
 
 export const metadata: Metadata = {
     title: "Campus Booking",
@@ -30,7 +22,7 @@ export default function RootLayout({
 }>) {
     return (
         <html lang="uk" suppressHydrationWarning>
-            <body className={cx(inter.variable, "bg-primary antialiased")}>
+            <body className="bg-primary antialiased">
                 <RouteProvider>
                     <Theme>
                         <AuthProvider>

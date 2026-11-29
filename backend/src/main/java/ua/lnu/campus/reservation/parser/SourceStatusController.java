@@ -9,7 +9,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 @RestController @RequestMapping("/api/source-status")
-@Tag(name="Timetable source", description="Timetable parser and synchronization status.")
+@Tag(name="Timetable source", description="Parser webhook import status.")
 public class SourceStatusController {
     private final JdbcTemplate jdbc;
     public SourceStatusController(JdbcTemplate jdbc){this.jdbc=jdbc;}

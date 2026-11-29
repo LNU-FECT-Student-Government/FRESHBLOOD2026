@@ -22,7 +22,7 @@ const SourceStatus = () => {
     if (!data) return null;
     const text =
         data.status === "NOT_CONFIGURED"
-            ? "Розклад: парсер не налаштовано"
+            ? "Розклад очікує першої синхронізації"
             : data.status === "ERROR"
               ? `Розклад: помилка, дані від ${data.lastSuccessAt ? fmtInstant(data.lastSuccessAt) : "—"}`
               : `Розклад оновлено ${data.lastSuccessAt ? fmtInstant(data.lastSuccessAt) : "—"}`;

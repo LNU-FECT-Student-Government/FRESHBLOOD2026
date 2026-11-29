@@ -33,6 +33,7 @@ Interactive API documentation is available at `http://localhost:8080/swagger-ui/
 - `GET /api/rooms` — public room catalog. Optional filters: `building`, `minCapacity`, `projector`, `outlets`, `board`.
 - `GET /api/rooms/{id}` and `GET /api/rooms/{id}/calendar?from={ISO-8601}&to={ISO-8601}` — room details and timetable/reservations.
 - `GET /api/source-status` — last timetable sync status and successful refresh timestamp.
+- `POST /api/schedule/import` — parser webhook; requires the configured `X-Parser-Token` header.
 - `GET /api/reservations` — current user's reservations. Requires `Authorization: Bearer <token>`.
 - `POST /api/reservations` — create `{ "roomId", "startsAt", "endsAt", "purpose" }`.
 - `PUT /api/reservations/{id}` — edit an owned reservation.
@@ -44,9 +45,9 @@ Dates use ISO-8601 instants, for example `2026-12-01T08:00:00Z`. A database excl
 
 Set `EMAIL_NOTIFICATIONS_ENABLED=true` and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_AUTH`, `SMTP_STARTTLS`, and `EMAIL_FROM`. The job sends a reminder within `EMAIL_REMINDER_WINDOW` (15 minutes by default) and sends one notice when timetable sync marks a reservation conflicted. Failed sends are retried on the next polling cycle.
 
-## Timetable parser extension point
+## Timetable parser integration
 
-`src/main/java/ua/lnu/campus/reservation/parser/ScheduleSourceParser.java` defines the adapter contract. Implement it as a Spring bean to fetch and normalize the dean's office timetable, then set `SCHEDULE_SYNC_ENABLED=true`. The scheduled import runs according to `SCHEDULE_SYNC_CRON` (15 minutes by default), keeps user-edited room capacity/equipment/notes, upserts source records, deactivates removed rooms, removes stale meetings, and stores status for the UI. No parser implementation or real timetable data is bundled yet; until one is added, the API reports `NOT_CONFIGURED` and continues serving saved data.
+The parser posts its normalized `{"rooms": [...], "meetings": [...]}` result to `POST /api/schedule/import`. Set the same `PARSER_WEBHOOK_SECRET` in the backend and parser environment; the parser sends it as `X-Parser-Token`. Use a random secret of at least 32 characters. The import validates stable room/meeting keys, times, week types, and room references before changing saved data. It upserts source records, keeps user-edited room capacity/equipment/notes, deactivates removed rooms, removes stale meetings, marks conflicting reservations, and updates `GET /api/source-status` for the frontend. Start a parser run with `POST http://localhost:8001/run`; the parser sends results automatically when it finishes.
 
 ## Database
 
@@ -56,7 +57,7 @@ Flyway applies migrations from `src/main/resources/db/migration`. Hibernate vali
 
 - Auth uses stateless signed JWTs and BCrypt password hashes. The default role is `STUDENT`; there is no public admin-registration route.
 - The room catalog is read-only in this initial backend. Room fields meant for later local editing are already in the schema and parser upserts leave them untouched.
-- Frontend wiring remains to be connected to these endpoints.
+- The frontend uses the API endpoints listed above; the parser status card reads `GET /api/source-status`.
 
 ## Tests
 
